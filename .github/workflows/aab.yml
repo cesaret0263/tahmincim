@@ -82,16 +82,28 @@ jobs:
           echo "$KS" | tr -d ' \n\r' | base64 -d > app/android/app/upload.jks
           ls -l app/android/app/upload.jks
           cd app/android/app
-          node -e "
-          const fs=require('fs');let g=fs.readFileSync('build.gradle','utf8');
-          const rel='release { storeFile file(\'upload.jks\'); storePassword System.getenv(\'KP\'); keyAlias System.getenv(\'KA\'); keyPassword System.getenv(\'KK\') }';
-          g=g.replace(/signingConfigs\s*\{/, 'signingConfigs {\n        '+rel);
-          const i=g.indexOf('buildTypes');const j=g.indexOf('release',i);
-          const k=g.indexOf('signingConfig signingConfigs.debug',j);
-          if(i<0||j<0||k<0){console.error('build.gradle beklenen yapida degil');process.exit(1);}
-          g=g.slice(0,k)+'signingConfig signingConfigs.release'+g.slice(k+'signingConfig signingConfigs.debug'.length);
-          fs.writeFileSync('build.gradle',g);console.log('imza ayari eklendi');"
-          grep -n "signingConfig" build.gradle
+          # Expo sablonu degisse de calissin: build.gradle'in sonuna ayri bir imza blogu eklenir
+          cat >> build.gradle <<'GRADLE'
+
+          // Play yukleme anahtariyla imza (aab.yml ekledi)
+          android {
+              signingConfigs {
+                  upload {
+                      storeFile = file('upload.jks')
+                      storePassword = System.getenv('KP')
+                      keyAlias = System.getenv('KA')
+                      keyPassword = System.getenv('KK')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig = signingConfigs.upload
+                  }
+              }
+          }
+          GRADLE
+          echo "imza ayari eklendi"
+          tail -n 20 build.gradle
       - name: AAB derle
         env:
           KP: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -102,10 +114,11 @@ jobs:
           chmod +x gradlew
           ./gradlew bundleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx4g
           ls -l app/build/outputs/bundle/release/
+          echo "--- imza kontrolu (sahip: tahmincim olmali) ---"
+          keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab | head -n 8 || true
       - name: AAB dosyasini sakla (herkese acik degil)
         uses: actions/upload-artifact@v4
         with:
           name: tahmincim-aab
           path: app/android/app/build/outputs/bundle/release/app-release.aab
           retention-days: 30
-          
